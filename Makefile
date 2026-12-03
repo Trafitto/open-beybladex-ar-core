@@ -7,7 +7,7 @@ _LL        := $(if $(LOW_LIGHT),-l,)
 MIC        ?=
 _MIC       := $(if $(MIC),-m,)
 
-.PHONY: play stop web core help
+.PHONY: play stop web core gui help
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -30,6 +30,9 @@ web: ## Start only the web server
 
 core: ## Start only the core tracker (with web + effects, MIC=1 for -m)
 	cd $(CORE_DIR) && $(VENV) main.py -w -e $(_MIC)
+
+gui: ## Open the launcher GUI (pick features + config values, then Avvia)
+	cd $(CORE_DIR) && $(VENV) launcher.py
 
 stop: ## Kill any leftover background web server
 	@-pkill -f "http.server $(WEB_PORT)" 2>/dev/null && echo "Stopped" || echo "Nothing to stop"

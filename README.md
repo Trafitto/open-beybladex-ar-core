@@ -61,7 +61,10 @@ CLI arguments:
 | `-a` | Manually select arena ROI |
 | `-c` | Configure arena: select red zone (center + edge) then rail mask polygon (8-12 pts along rail) |
 | `-l` | Low-light preset: higher exposure/gain, aggressive CLAHE, relaxed detection thresholds |
+| `--set KEY=VALUE` | Override any `config.py` value for this run (repeatable), e.g. `--set PS3EYE_GAIN=40` |
 | `-m` | Time collisions with the microphone (PS3 Eye mic array by default, live camera only); see [Mic impact timing](#mic-impact-timing) |
+
+**Launcher GUI**: `python launcher.py` (or `make gui`) opens a small window to tick the features above, edit a few `config.py` values, pick a video file (empty = camera) and press **Avvia**; **Ferma** stops the tracker cleanly (saved video is finalized). The tracker output shows in the window, and the last settings are remembered in `output/launcher.json`. Only values that differ from `config.py` are passed (as `--set`); add names to `KNOBS` in [`launcher.py`](launcher.py) to expose more. The "Server web + browser" option does what `make play` does when the sibling web repo is present.
 
 If you have the sibling [open_beybladex_ar_web](https://github.com/Trafitto/open-beybladex-ar-web) repo next to this one, the [Makefile](Makefile) can start core + web together (expects `.venv` in both projects):
 
@@ -69,6 +72,7 @@ If you have the sibling [open_beybladex_ar_web](https://github.com/Trafitto/open
 |---------|-------------|
 | `make play` | HTTP server on the web app, open browser, then `main.py -w -p -e` (optional `LOW_LIGHT=1` for `-l`, `MIC=1` for `-m`) |
 | `make core` | `main.py -w -e` only (optional `MIC=1`) |
+| `make gui` | Launcher GUI (`launcher.py`) |
 | `make web` | Static server for the web app only |
 
 **Rail mask** (optional, via `-c`): A polygon defines the **play area**; saturation is zeroed in the green rail outside it so detection ignores the rim. Use **8–12** clicks along the inner rail edge, then `[c]`. Points persist in `RAIL_MASK_POINTS_FILE` (see `RAIL_MASK_*` in `config.py`).

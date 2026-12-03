@@ -10,9 +10,12 @@ Use -c/--config to manually configure the arena (red zone + rail mask).
 Use -l/--low-light to apply a low-light preset (higher exposure/gain, relaxed thresholds).
 Use -p/--play to enable play mode with Italian countdown before each tracking round.
 Use -m/--mic to time collisions with the microphone (PS3 Eye mic array by default).
+Use --set KEY=VALUE (repeatable) to override any config.py value for this run.
 """
 import argparse
+import ast
 import os
+import signal
 import time
 from collections import deque
 from datetime import datetime
@@ -76,6 +79,14 @@ def _live_preview(cap, *, proc_w: int = 0, proc_h: int = 0) -> "np.ndarray | Non
             return None
 
 
+def _config_value(raw: str):
+    """--set value: a Python literal if it parses (40, 6.5, True, (35, 95)), else a plain string."""
+    try:
+        return ast.literal_eval(raw)
+    except (ValueError, SyntaxError):
+        return raw
+
+
 def _run_main_loop(
     cap,
     tracker: BeyTracker,
@@ -134,6 +145,11 @@ def _run_main_loop(
     # Per-stage timing, averaged and printed every 60 frames under -d, to localize
     # where the capture->light pipeline spends its time. ponytail: dict accumulator.
     perf = {"cap": 0.0, "proc": 0.0, "push": 0.0, "dt": 0.0, "n": 0}
+
+    # SIGTERM (launcher "Ferma") ends the loop like 'q', so the cleanup below still
+    # finalizes a saved video and stops the mic.
+    stop_requested = []
+    signal.signal(signal.SIGTERM, lambda *_: stop_requested.append(True))
 
     while True:
         _t0 = time.perf_counter()
@@ -361,7 +377,7 @@ def _run_main_loop(
         else:
             cv2.imshow("Beyblade X Arena", frame)
 
-        if cv2.waitKey(wait_ms) & 0xFF == ord("q"):
+        if cv2.waitKey(wait_ms) & 0xFF == ord("q") or stop_requested:
             break
 
     total_collisions = collision_detector.event_count
@@ -415,6 +431,13 @@ def main() -> None:
         action="store_true",
         help="Time collisions with the microphone (AUDIO_* in config.py); falls back to CV-only if unavailable"
     )
+    parser.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Override a config.py value for this run, e.g. --set PS3EYE_GAIN=40 (repeatable)"
+    )
     args = parser.parse_args()
 
     if args.low_light:
@@ -431,6 +454,14 @@ def main() -> None:
         for key, val in overrides.items():
             setattr(config, key, val)
         print("Low-light preset applied:", ", ".join(f"{k}={v}" for k, v in overrides.items()))
+
+    for item in args.set:
+        key, sep, raw = item.partition("=")
+        if not sep or not hasattr(config, key):
+            parser.error(f"--set {item}: expected KEY=VALUE with KEY defined in config.py")
+        setattr(config, key, _config_value(raw))
+    if args.set:
+        print("Config overrides:", ", ".join(args.set))
 
     proc_w = getattr(config, "PROCESS_WIDTH", 0)
     proc_h = getattr(config, "PROCESS_HEIGHT", 0)
