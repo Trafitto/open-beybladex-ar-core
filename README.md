@@ -61,13 +61,14 @@ CLI arguments:
 | `-a` | Manually select arena ROI |
 | `-c` | Configure arena: select red zone (center + edge) then rail mask polygon (8-12 pts along rail) |
 | `-l` | Low-light preset: higher exposure/gain, aggressive CLAHE, relaxed detection thresholds |
+| `-m` | Time collisions with the microphone (PS3 Eye mic array by default, live camera only); see [Mic impact timing](#mic-impact-timing) |
 
 If you have the sibling [open_beybladex_ar_web](https://github.com/Trafitto/open-beybladex-ar-web) repo next to this one, the [Makefile](Makefile) can start core + web together (expects `.venv` in both projects):
 
 | Command | Description |
 |---------|-------------|
-| `make play` | HTTP server on the web app, open browser, then `main.py -w -p -e` (optional `LOW_LIGHT=1` for `-l`) |
-| `make core` | `main.py -w -e` only |
+| `make play` | HTTP server on the web app, open browser, then `main.py -w -p -e` (optional `LOW_LIGHT=1` for `-l`, `MIC=1` for `-m`) |
+| `make core` | `main.py -w -e` only (optional `MIC=1`) |
 | `make web` | Static server for the web app only |
 
 **Rail mask** (optional, via `-c`): A polygon defines the **play area**; saturation is zeroed in the green rail outside it so detection ignores the rim. Use **8–12** clicks along the inner rail edge, then `[c]`. Points persist in `RAIL_MASK_POINTS_FILE` (see `RAIL_MASK_*` in `config.py`).
@@ -86,7 +87,7 @@ During execution you will see:
 4. **Detection channel**: inverted grayscale and/or saturation (and related boosts) per config; the rail mask removes the static rail region.
 5. **Candidates**: **`DETECTION_METHOD == "contour"`** (default)—global threshold plus optional adaptive threshold, morphology, contour filtering; or **`"hough"`**—`cv2.HoughCircles` with tuned radii.
 6. **Tracks**: match detections to existing beys by distance + **median chip hue** (saturated pixels), Kalman correction/prediction, optional circular-orbit prediction, motion-based registration for new beys.
-7. **Physics**: `CollisionDetector` requires overlap, then applies debouncing, closing speed, overlap depth, relative speed, optional Kalman deflection check, and radius-jump checks before emitting an event; wall hits use the learned rim circle.
+7. **Physics**: `CollisionDetector` requires overlap, then applies debouncing, closing speed, overlap depth, relative speed, optional Kalman deflection check, and radius-jump checks before emitting an event; wall hits use the learned rim circle. With `-m`, bey-bey collisions come from a mic clack paired with the beys touching on camera instead.
 8. **Output**: on-screen overlay (`-d`), effects (`-e`), optional recording (`-s` / `-o`), WebSocket JSON (`-w`), optional play-mode countdown payload (`-p`).
 
 ## Configuration
@@ -142,6 +143,17 @@ Run tests: `pytest tests/ -v`
 - **Beys blur and disappear**: Lower `HOUGH_PARAM2` (e.g. `12`–`14`), raise `MATCH_MAX_DISTANCE` and `KALMAN_MAX_PREDICTION_DRIFT`.
 - **Tracker locks onto wrong objects**: Enable `RAIL_MASK_ENABLED`, set `ZERO_VELOCITY_CLEAR_FRAMES = 45` (drop stationary tracks), shrink `ARENA_ROI`, lower `MAX_RECOVERY_FRAMES`.
 - **Using green Beyblades**: Set `REJECT_HUE_RANGES = []` so green chips are not rejected.
+
+## Mic impact timing
+
+Optional (`-m`, off by default). A thread reads the mic with `arecord` (needs `alsa-utils`) and timestamps sharp clacks. A collision fires when a clack and a camera frame with the beys touching (gap ≤ `AUDIO_MAX_GAP_PX`) fall within `AUDIO_MATCH_WINDOW_MS` of each other.
+
+- The sound gives the exact instant and catches impacts the speed/overlap filters miss on blurred frames.
+- The camera check rejects clacks from neighbouring stadiums at events: a sound while your beys are apart is ignored.
+- If the device is missing or unplugged, it falls back to the CV-only `CollisionDetector` filters.
+- The PS3 Eye shows up as ALSA card `CameraB409241` (check with `arecord -l`); any other capture device works via `AUDIO_DEVICE` / `AUDIO_CHANNELS`.
+- Tune with `DEBUG_PRINT = True`: each clack prints its level vs the running median. Raise `AUDIO_PEAK_FACTOR` / `AUDIO_MIN_LEVEL` if crowd noise triggers it.
+- At noisy events a piezo contact mic taped under the stadium (via a USB sound card) hears only its own stadium: point `AUDIO_DEVICE` at it.
 
 ## Web SFX Projection
 

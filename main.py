@@ -9,6 +9,7 @@ Use -w/--web to broadcast tracking data via WebSocket for open_beybladex_ar_web 
 Use -c/--config to manually configure the arena (red zone + rail mask).
 Use -l/--low-light to apply a low-light preset (higher exposure/gain, relaxed thresholds).
 Use -p/--play to enable play mode with Italian countdown before each tracking round.
+Use -m/--mic to time collisions with the microphone (PS3 Eye mic array by default).
 """
 import argparse
 import os
@@ -23,6 +24,7 @@ cv2.setNumThreads(os.cpu_count() or 4)
 
 import config
 from arena import setup_arena_roi
+from audio import AudioImpactListener
 from video_stream import WebcamVideoStream, is_live_source
 from overlay.debug import draw_debug_overlay_from_config
 from roi import (
@@ -110,6 +112,22 @@ def _run_main_loop(
         print("Warning: -p/--play requires -w/--web -- play mode disabled")
     play_ctrl = PlayModeController(enabled=play_enabled)
 
+    audio = None
+    if args.mic and not is_live:
+        print("Warning: -m/--mic needs a live camera -- mic disabled")
+    elif args.mic:
+        audio = AudioImpactListener(
+            config.AUDIO_DEVICE,
+            rate=config.AUDIO_RATE,
+            channels=config.AUDIO_CHANNELS,
+            block_ms=config.AUDIO_BLOCK_MS,
+            peak_factor=config.AUDIO_PEAK_FACTOR,
+            min_level=config.AUDIO_MIN_LEVEL,
+            debug=config.DEBUG_PRINT,
+        )
+        if not audio.start():
+            audio = None
+
     proc_w = getattr(config, "PROCESS_WIDTH", 0)
     proc_h = getattr(config, "PROCESS_HEIGHT", 0)
 
@@ -156,14 +174,23 @@ def _run_main_loop(
         predicted_velocities = [
             getattr(b, "predicted_velocity", None) for b in states
         ]
-        collision_event = collision_detector.update(
-            positions,
-            radii,
-            velocities,
-            frame_index,
-            predicted_velocities=predicted_velocities,
-            detected_radii=detected_radii,
-        )
+        if audio is not None and audio.alive:
+            collision_event = collision_detector.update_with_audio(
+                positions,
+                radii,
+                velocities,
+                frame_index,
+                audio_peak=audio.peak_within(config.AUDIO_MATCH_WINDOW_MS / 1000.0),
+            )
+        else:
+            collision_event = collision_detector.update(
+                positions,
+                radii,
+                velocities,
+                frame_index,
+                predicted_velocities=predicted_velocities,
+                detected_radii=detected_radii,
+            )
         collision = collision_event is not None
 
         if collision and config.DEBUG_PRINT:
@@ -350,6 +377,8 @@ def _run_main_loop(
     else:
         print("\nSession summary: no collisions detected")
 
+    if audio is not None:
+        audio.stop()
     cap.release()
     if out_writer is not None:
         out_writer.release()
@@ -380,6 +409,11 @@ def main() -> None:
         "-p", "--play",
         action="store_true",
         help="Enable play mode: Italian countdown before each tracking round (requires -w)"
+    )
+    parser.add_argument(
+        "-m", "--mic",
+        action="store_true",
+        help="Time collisions with the microphone (AUDIO_* in config.py); falls back to CV-only if unavailable"
     )
     args = parser.parse_args()
 

@@ -1,6 +1,7 @@
 """
 Physics: velocity computation and collision detection with debouncing.
 """
+from collections import deque
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
@@ -136,6 +137,8 @@ class CollisionDetector:
         self._events: List[CollisionEvent] = []
         self._frame: int = 0
         self._prev_radii: List[float] = []
+        # (frame, gap_px, midpoint, relative_speed) of recent near-contacts, for audio pairing
+        self._contacts: deque = deque()
 
     def update(
         self,
@@ -249,6 +252,60 @@ class CollisionDetector:
             impact_force=impact_force,
             frame=frame_index,
             closing_speed=closing,
+        )
+        self._events.append(event)
+        return event
+
+    def update_with_audio(
+        self,
+        positions: List[Tuple[float, float]],
+        radii: List[float],
+        velocities: List[Tuple[float, float]],
+        frame_index: int,
+        audio_peak: bool,
+    ) -> Optional[CollisionEvent]:
+        """Collision = a mic transient + the beys touching on camera.
+
+        Replaces update()'s speed/overlap filter chain: the sound is the evidence,
+        the camera only rejects clacks from other stadiums. Contacts are kept for
+        AUDIO_MATCH_WINDOW_MS because sound and image arrive with different latency.
+        """
+        self._frame = frame_index
+        if self._cooldown_remaining > 0:
+            self._cooldown_remaining -= 1
+
+        # ponytail: window counted in frames at TARGET_FPS; a slower real fps only
+        # widens it. Switch to timestamps if that ever matters.
+        window = max(1, round(
+            float(config.AUDIO_MATCH_WINDOW_MS) * config.TARGET_FPS / 1000.0
+        ))
+        while self._contacts and frame_index - self._contacts[0][0] > window:
+            self._contacts.popleft()
+
+        if len(positions) >= 2:
+            gap = distance(positions[0], positions[1]) - (radii[0] + radii[1])
+            if gap <= float(config.AUDIO_MAX_GAP_PX):
+                v0 = velocities[0] if len(velocities) > 0 else (0.0, 0.0)
+                v1 = velocities[1] if len(velocities) > 1 else (0.0, 0.0)
+                rel = float(np.hypot(v0[0] - v1[0], v0[1] - v1[1]))
+                mid = ((positions[0][0] + positions[1][0]) / 2.0,
+                       (positions[0][1] + positions[1][1]) / 2.0)
+                self._contacts.append((frame_index, gap, mid, rel))
+
+        if not audio_peak or not self._contacts or self._cooldown_remaining > 0:
+            return None
+
+        frame, gap, mid, rel = min(self._contacts, key=lambda c: c[1])
+        self._contacts.clear()
+        # Cooldown must outlast the window or the same peak would fire twice.
+        self._cooldown_remaining = max(
+            int(getattr(config, "COLLISION_COOLDOWN_FRAMES", 15)), window + 1
+        )
+        event = CollisionEvent(
+            position=mid,
+            relative_speed=rel,
+            impact_force=rel * max(-gap, 1.0),
+            frame=frame,
         )
         self._events.append(event)
         return event

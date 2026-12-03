@@ -337,6 +337,25 @@ COLLISION_KALMAN_CONFIRM = True
 COLLISION_VELOCITY_REVERSAL_MIN_SPEED = 5.0
 COLLISION_VELOCITY_REVERSAL_COS = 0.5
 
+# Audio impact timing (optional, enable with -m/--mic; live camera only)
+# A sharp clack on the mic + the beys touching on camera = collision. The sound gives
+# the exact instant, the camera rejects clacks from neighbouring stadiums.
+# Falls back to the CV-only filters above if the device is missing or stops.
+# AUDIO_DEVICE: ALSA capture device; the PS3 Eye is card "CameraB409241" (check `arecord -l`)
+# AUDIO_PEAK_FACTOR: a clack must be this many times the ~1 s median level (higher = fewer false peaks)
+# AUDIO_MIN_LEVEL: absolute floor (high-passed RMS, int16 units) so silence never peaks
+# AUDIO_MATCH_WINDOW_MS: max time between the clack and the contact frame
+# AUDIO_MAX_GAP_PX: edge-to-edge gap (px) that still counts as touching (<0 = overlap)
+# Tune with DEBUG_PRINT = True: every detected clack prints its level vs the median.
+AUDIO_DEVICE = "plughw:CameraB409241,0"
+AUDIO_RATE = 16000
+AUDIO_CHANNELS = 4
+AUDIO_BLOCK_MS = 10
+AUDIO_PEAK_FACTOR = 6.0
+AUDIO_MIN_LEVEL = 150.0
+AUDIO_MATCH_WINDOW_MS = 120
+AUDIO_MAX_GAP_PX = 8
+
 # Debug
 DEBUG_PRINT = False   # True = print collision/recovery events to console
 DEBUG_HIDE_RED_CIRCLE_WHEN_POLYGON = False  # Keep red circle visible (high-priority zone)
